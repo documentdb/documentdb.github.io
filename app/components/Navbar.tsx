@@ -165,7 +165,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between gap-4 py-3 md:h-16 md:py-0">
           <Link href="/" onClick={closeMenu} className="flex shrink-0 items-center gap-2 text-xl font-bold text-white sm:text-2xl">
             <Image
-              src={withBasePath("/images/DocumentDB Logo - background removed.png")}
+              src={withBasePath("/images/documentdb-logo-128.png")}
               alt="DocumentDB Logo"
               width={48}
               height={48}
