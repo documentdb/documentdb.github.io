@@ -11,6 +11,11 @@ const legacyBasePath = process.env.JEKYLL_BASE_PATH?.trim()
   .replace(/^\/+|\/+$/g, '').replace(/(?:^|\/)blogs$/, '');
 const rawBasePath = process.env.NEXT_BASE_PATH?.trim() ?? legacyBasePath ?? '';
 const basePath = rawBasePath ? `/${rawBasePath.replace(/^\/+|\/+$/g, '')}` : '';
+const clarityProjectId = process.env.CLARITY_PROJECT_ID?.trim() ?? '';
+// Interpolated into an inline script, so reject anything but a plain Clarity id.
+if (clarityProjectId && !/^[a-z0-9]+$/i.test(clarityProjectId)) {
+  throw new Error(`CLARITY_PROJECT_ID must be alphanumeric (got "${clarityProjectId}")`);
+}
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'documentdb-jekyll-'));
 
 try {
@@ -21,9 +26,12 @@ try {
     fs.cpSync(path.join(repositoryRoot, section), path.join(source, section), { recursive: true });
   }
 
+  const overrides = path.join(temporaryDirectory, 'overrides.yml');
+  fs.writeFileSync(overrides, `clarity_project_id: "${clarityProjectId}"\n`);
+
   const result = spawnSync('bundle', [
     'exec', 'jekyll', 'build',
-    '--config', path.join(repositoryRoot, 'blogs/_config.yml'),
+    '--config', `${path.join(repositoryRoot, 'blogs/_config.yml')},${overrides}`,
     '--source', source,
     '--destination', destination,
     '--baseurl', basePath,

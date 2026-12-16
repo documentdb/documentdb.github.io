@@ -5,6 +5,12 @@ const normalizedBasePath = rawBasePath
   ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`
   : undefined;
 
+// Interpolated into an inline script, so reject anything but a plain Clarity id.
+const clarityProjectId = process.env.CLARITY_PROJECT_ID?.trim() ?? "";
+if (clarityProjectId && !/^[a-z0-9]+$/i.test(clarityProjectId)) {
+  throw new Error(`CLARITY_PROJECT_ID must be alphanumeric (got "${clarityProjectId}")`);
+}
+
 const nextConfig: NextConfig = {
   output: "export",
   // Emit directory/index.html instead of page.html so GitHub Pages serves
@@ -25,6 +31,7 @@ const nextConfig: NextConfig = {
   // setting the single variable they already set.
   env: {
     NEXT_PUBLIC_BASE_PATH: normalizedBasePath ?? "",
+    NEXT_PUBLIC_CLARITY_PROJECT_ID: clarityProjectId,
   },
 };
 

@@ -157,6 +157,8 @@ jobs:
         # the address bar after client-side navigation.
         env:
           JEKYLL_BASE_PATH: /blogs
+          # Microsoft Clarity analytics; unset (e.g. on forks) sends nothing.
+          CLARITY_PROJECT_ID: ${{ vars.CLARITY_PROJECT_ID }}
         run: npm run build
       - name: Verify exported site pages
         # A partially failed content compile must never reach production as a

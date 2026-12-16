@@ -5,6 +5,7 @@ import AnnouncementBar from "./components/AnnouncementBar";
 import Navbar from "./components/Navbar";
 import { getMetadata } from "./services/metadataService";
 import StructuredData, { projectStructuredData } from "./components/StructuredData";
+import Clarity from "./components/Clarity";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -35,6 +36,7 @@ export default function RootLayout({
             </div>
           </div>
         </footer>
+        <Clarity />
       </body>
     </html>
   );
