@@ -28,8 +28,9 @@ describe("static discovery content", () => {
   it("renders the anchor article in full with working section links and installation paths", () => {
     const html = renderToStaticMarkup(createElement(WhyDocumentDatabasesPage));
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain("Modern applications often start with documents");
-    expect(html).toContain("Choose hosting because it fits the organization.");
+    const body = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/)?.[0];
+    expect(body).toContain("MongoDB helped bring this approach into mainstream development.");
+    expect(body).toMatch(/<h2\b[^>]*>Start with the application, keep deployment choices open\s*<\/h2>/);
     expect(html).toContain("<table");
     expect(html).toContain("Compact travel camera");
     const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
