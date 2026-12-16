@@ -1,8 +1,6 @@
 # Why are there so many document databases?
 
-Modern applications often start with documents: a JSON customer profile, a product with nested attributes, an article with tags and permissions, or an AI record with an embedding. Document databases store and query these objects in a form close to the application model.
-
-Their appeal is not simply avoiding tables. For suitable workloads, they reduce the distance between how an application represents information and how its database stores and retrieves it.
+A document database stores and queries records as self-contained documents, often in JSON or BSON. Documents can hold nested objects and arrays, and records in the same collection can have different fields. This makes document databases useful for data such as product catalogs and user profiles; related records that need frequent joins or shared constraints may fit relational tables better.
 
 **MongoDB helped bring this approach into mainstream development.** It did not invent document databases, but popularized a compelling combination of flexible documents, collections, document-oriented operations, and accessible drivers. Its [document model and query capabilities](https://www.mongodb.com/docs/manual/) remain an important reference for compatible implementations.
 
@@ -53,6 +51,7 @@ But JSONB is not BSON, and PostgreSQL does not natively expose the MongoDB wire 
 | **Amazon DynamoDB** | Flexible items and nested attributes through DynamoDB operations and AWS SDKs. | Adapt database calls and access patterns. |
 | **Azure Cosmos DB for NoSQL** | Cosmos DB APIs with their own partitioning, consistency, and throughput model. | Replace or translate MongoDB calls and reassess behavior. |
 | **Azure Cosmos DB for MongoDB** | MongoDB wire protocol and existing MongoDB drivers. | Retain some client code; test supported operations and semantics. |
+| **Google Cloud Firestore** | Standard supports the Datastore API, and Enterprise can enable a MongoDB-compatible API. | Reuse MongoDB drivers with Enterprise and MongoDB compatibility enabled. |
 | **Apache CouchDB** | RESTful HTTP operations, document revisions, and conflict handling. | Adapt operations and revision handling. |
 | **Couchbase** | JSON documents queried with SQL++ and other interfaces. | Adapt queries and database calls; SQL++ is not a MongoDB aggregation pipeline. |
 
@@ -75,11 +74,11 @@ Amazon DocumentDB supports application portability for selected MongoDB workload
 
 Open-source DocumentDB adds control over the implementation and infrastructure. It does not make PostgreSQL data files interchangeable with MongoDB's or remove migration testing.
 
-Local development is also different from production portability. The [Cosmos DB emulator](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator) and [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html) are development tools. AWS also documents [ExtendDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ExtendDB.html), an independent open-source DynamoDB-compatible adapter with SQLite or PostgreSQL backends. That challenges blanket claims that DynamoDB APIs cannot run outside AWS, but the documented development image is local/CI-only, not for production or shared networks.
+Local development is also different from production portability. The [Cosmos DB emulator](https://learn.microsoft.com/en-us/azure/cosmos-db/emulator-linux) and [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html) are development tools. [DocumentDB Local](/docs/documentdb-local/) runs open-source DocumentDB in Docker for local development and integration testing. AWS also documents [ExtendDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ExtendDB.html), an independent open-source DynamoDB-compatible adapter with SQLite or PostgreSQL backends. That challenges blanket claims that DynamoDB APIs cannot run outside AWS, but the documented development image is local/CI-only, not for production or shared networks.
 
 ### Preserving MongoDB APIs narrows the comparison
 
-Teams retaining MongoDB drivers should compare MongoDB itself with open-source DocumentDB, Amazon DocumentDB, Azure DocumentDB, and Cosmos DB for MongoDB.
+Teams retaining MongoDB drivers should compare MongoDB itself with open-source DocumentDB, Amazon DocumentDB, Azure DocumentDB, Cosmos DB for MongoDB, and Firestore Enterprise with MongoDB compatibility enabled.
 
 [MongoDB Atlas runs on AWS, Azure, and Google Cloud](https://www.mongodb.com/docs/atlas/reference/cloud-providers/), so multicloud hosting is not unique to DocumentDB. Choosing a provider within one service, switching implementations, and obtaining permissive rights to operate or redistribute an engine are different freedoms.
 
@@ -87,7 +86,7 @@ Teams retaining MongoDB drivers should compare MongoDB itself with open-source D
 
 ## More than a JSON storage wrapper
 
-Open-source DocumentDB combines a document-aware interface with PostgreSQL's database machinery:
+Open-source DocumentDB combines a document-aware interface with PostgreSQL's database machinery. The [DocumentDB architecture components](/docs/getting-started/#architecture-components) explain how the gateway and PostgreSQL extensions fit together:
 
 ```text
 Application using a MongoDB driver
@@ -111,9 +110,9 @@ DocumentDB's core extension [registers a PostgreSQL BSON type](https://github.co
 
 ### Familiar drivers, a different backend
 
-The Rust gateway translates MongoDB wire-protocol operations into PostgreSQL calls. Its [query catalog](https://github.com/documentdb/documentdb/blob/a5f1636269e5062fa22a24bfa4d58d3cc92a0bc7/pg_documentdb_gw/documentdb_gateway_core/src/postgres/query_catalog.rs#L674-L683) covers inserts, finds, updates, deletes, and aggregation; the quickstart connects with PyMongo.
+The Rust gateway translates MongoDB wire-protocol operations into PostgreSQL calls. Its [query catalog](https://github.com/documentdb/documentdb/blob/a5f1636269e5062fa22a24bfa4d58d3cc92a0bc7/pg_documentdb_gw/documentdb_gateway_core/src/postgres/query_catalog.rs#L674-L683) covers inserts, finds, updates, deletes, and aggregation. The [PyMongo quickstart](/docs/getting-started/python-setup/) shows how to connect and run your first queries.
 
-Driver compatibility does not promise every MongoDB feature or identical behavior. Test the application's commands, query semantics, transactions, and drivers before migrating. The gateway is not a REST API: a browser application still needs a service for HTTP, authentication, and business logic.
+Driver compatibility does not promise every MongoDB feature or identical behavior. Check the [wire-command support and common fields reference](/docs/reference/commands/diagnostic/wire-protocol/), then test the application's commands, query semantics, transactions, and drivers before migrating. The gateway is not a REST API: a browser application still needs a service for HTTP, authentication, and business logic.
 
 ### Queries and indexes execute in the database
 
@@ -163,9 +162,11 @@ PostgreSQL underneath does not guarantee full MongoDB transaction semantics, eff
 
 ## MIT licensing, and where SSPL changes the calculation
 
-The project's [MIT License](https://github.com/documentdb/documentdb/blob/a5f1636269e5062fa22a24bfa4d58d3cc92a0bc7/LICENSE) permits use, modification, distribution, sublicensing, and sale, provided the required notices are preserved.
+The [MIT License for open-source DocumentDB](https://github.com/documentdb/documentdb/blob/a5f1636269e5062fa22a24bfa4d58d3cc92a0bc7/LICENSE) permits use in production as well as modification, distribution, sublicensing, and sale, provided the required notices are preserved.
 
 Organizations can operate DocumentDB themselves, package it with commercial products, adapt it, or build hosting and support services. MIT does not require publishing the surrounding application or hosting stack merely because the database is offered as a service. Dependencies have separate licenses to review.
+
+DocumentDB offers a transparent path from development to managed production. Teams can start with [DocumentDB Local](/docs/documentdb-local/), inspect the MIT-licensed engine, and deploy their application against [Azure DocumentDB](https://learn.microsoft.com/en-us/azure/documentdb/oss), which is built on that same open-source core. The connection is shared engine code, not just a compatible API. The MIT license covers the open-source core, not the managed service; Azure's service terms, release versions, and features can differ, so test against the deployment you plan to use.
 
 The **Server Side Public License (SSPL)** differs. [Section 13](https://www.mongodb.com/legal/licensing/server-side-public-license) requires the defined "Service Source Code" to be made available under SSPL when the program's functionality is offered to third parties as a service. That definition includes management, monitoring, backup, and hosting software.
 
@@ -201,6 +202,7 @@ Cloud-provider services are not the only managed choices:
 |---|---|---|
 | **Azure DocumentDB** | Azure-managed, built on open-source DocumentDB. | Application behavior, tiers, and differences from self-hosting. |
 | **Amazon DocumentDB** | AWS-managed, supporting selected MongoDB APIs. | Commands, semantics, cluster capabilities, and AWS operational fit. |
+| **Google Cloud Firestore** | Fully managed, serverless document database with autoscaling. Native-mode client SDKs support real-time listeners and offline caching. | Edition and API fit, regional or multi-region placement, and edition-specific billing. |
 | **MongoDB Atlas** | MongoDB's vendor-operated service on AWS, Azure, and Google Cloud. | Required features, deployment options, integrations, and cost. |
 | **Couchbase Capella** | SQL++, search, eventing, and mobile/edge synchronization options. | Workload fit and the cost of changing application interfaces. |
 
@@ -239,10 +241,8 @@ event processing, and cloud AI or analytics
 
 ## Start with the application, keep deployment choices open
 
-There are many document databases because the document model solves a recurring application problem, while organizations need different implementations, licenses, and operating models.
+Document databases can simplify applications that read and update related fields together, especially when records vary in shape. Relational tables may be a better fit when joins and database-enforced relationships are central. A relational database with JSON support can also serve workloads that need both models.
 
-Open-source DocumentDB combines a document-oriented interface, BSON and document operations integrated with PostgreSQL, and MIT licensing. It does not promise every workload will be faster or every deployment simpler. It offers meaningful control over software and infrastructure.
+That shared data model leaves room for different databases. A mobile app may prioritize real-time updates and offline access, while a team migrating an existing application may need to reuse its drivers and preserve query behavior. A software vendor that ships to customer environments may need a license that permits redistribution and a database it can deploy there. A small team may instead prefer a managed service that handles backups and scaling.
 
-Start with the [quickstart](/docs/getting-started/): build a representative application, test compatibility, measure real queries, and verify recovery. Then choose self-hosting or a managed service according to production requirements.
-
-**Choose documents because they fit the application. Choose hosting because it fits the organization.**
+There is no single best document database or deployment model. Compare candidates using representative data and queries, verify the API behavior your application depends on, and weigh managed and self-hosted options against the same recovery, staffing, licensing, and total cost requirements.

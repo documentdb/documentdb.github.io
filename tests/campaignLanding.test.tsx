@@ -84,12 +84,41 @@ describe('landing navigation', () => {
 });
 
 describe('local document database article', () => {
-  it('renders the polished article and its website tutorial link', async () => {
+  it('ends the article with the conclusion and keeps the DocumentDB CTA separate', async () => {
     const article = await import('../app/why-document-databases/page');
     const html = renderToStaticMarkup(createElement(article.default));
     expect(article.metadata.alternates?.canonical).toBe('/why-document-databases/');
     expect(html).toContain('Why are there so many document databases?');
     expect(html.match(/<table/g)).toHaveLength(3);
-    expect(html).toContain('href="/docs/getting-started/"');
+    const body = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/)?.[0];
+    expect(body).toContain('Start with the application, keep deployment choices open');
+    expect(body).not.toContain('Get started with DocumentDB');
+    const cta = html.match(/<\/article>\s*<aside\b[^>]*aria-labelledby="try-documentdb"[\s\S]*?<\/aside>/)?.[0];
+    expect(cta).toContain('href="/docs/getting-started"');
+    expect(cta).toContain('href="/packages"');
+  });
+
+  it('uses the SEO title and puts the definition before the linked section index', async () => {
+    const article = await import('../app/why-document-databases/page');
+    const html = renderToStaticMarkup(createElement(article.default));
+    const body = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/)?.[0] ?? '';
+    const toc = body.match(/<nav aria-label="Table of contents"[\s\S]*?<\/nav>/);
+    const definition = body.indexOf('A document database stores and queries records');
+    expect(article.metadata.title).toBe('Why Document Databases? History, Benefits, and Trade-offs');
+    expect(definition).toBeGreaterThan(body.indexOf('</h1>'));
+    expect(toc?.index).toBeGreaterThan(definition);
+    const fragments = [...(toc?.[0] ?? '').matchAll(/href="#([^"]+)"/g)].map(([, fragment]) => fragment);
+    expect(fragments.length).toBeGreaterThan(0);
+    expect(fragments).toHaveLength([...body.matchAll(/<h2\b/g)].length);
+    for (const fragment of fragments) {
+      expect(body).toContain(`id="${fragment}"`);
+    }
+    for (const href of [
+      '/docs/getting-started/#architecture-components',
+      '/docs/reference/commands/diagnostic/wire-protocol/',
+      '/docs/getting-started/python-setup/',
+    ]) {
+      expect(body).toContain(`href="${href}"`);
+    }
   });
 });
