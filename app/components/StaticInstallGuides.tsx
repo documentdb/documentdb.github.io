@@ -15,7 +15,11 @@ export default function StaticInstallGuides() {
       </p>
       <div className="space-y-3">
         <h3 className="text-xl font-semibold text-white">Docker: local evaluation and development</h3>
-        <p className="text-sm text-gray-300">Requires Docker and an available port 10260. Replace both credential placeholders before running.</p>
+        <p className="text-sm text-gray-300">
+          Requires Docker and an available port 10260. Replace both credential placeholders.
+          Use a username such as <code>admin</code>. The image rejects built-in role names such as <code>root</code>
+          {" "}and reapplies the supplied password on every start by default.
+        </p>
         <CommandSnippet label="Start local Docker container" command={`docker run -dt --pull always --name documentdb \\
   -p 127.0.0.1:10260:10260 \\
   -e USERNAME='<YOUR_USERNAME>' \\
@@ -47,7 +51,8 @@ export default function StaticInstallGuides() {
         </details>
         <p className="text-sm text-gray-300">
           Firewall port 10260 before setup: the gateway listens on all interfaces.
-          Setup asks for an admin password and starts a private PostgreSQL instance.
+          On a clean host, setup asks for an admin password and starts a private PostgreSQL instance.
+          If a purge or restore left data behind, setup asks before reusing it and setting the admin password.
         </p>
         <CommandSnippet label="Set up PostgreSQL 18" command={buildSetupCommand("18")} />
         <p className="text-sm text-gray-300">

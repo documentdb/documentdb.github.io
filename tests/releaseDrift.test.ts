@@ -45,7 +45,7 @@ describe('release drift check', () => {
 
   it('passes when each fallback names the release its channel mirrors', () => {
     const { status, output } = checkDrift({ latest, stable });
-    expect(output).toContain('The latest fallback matches the mirrored release (v1.2-0).');
+    expect(output).toContain('The latest fallback matches the mirrored release (v1.3-0).');
     expect(output).toContain('The stable fallback matches the mirrored release (v1.0-0).');
     expect(status).toBe(0);
   });
@@ -62,7 +62,7 @@ describe('release drift check', () => {
     expect(status).toBe(1);
   });
 
-  it('fails when stable moves to 1.2 but its fallback still names 1.0', () => {
+  it('fails when stable moves to 1.3 but its fallback still names 1.0', () => {
     const { status, output } = checkDrift({ latest, stable: latest });
     expect(output).toContain("the site's stable fallback release does not match");
     expect(output).toContain('FALLBACK_RELEASES.stable): v1.0-0');
@@ -71,7 +71,7 @@ describe('release drift check', () => {
   });
 
   it('fails when latest moves on but its fallback does not', () => {
-    const next = feed({ tagName: 'v1.3-0', aptVersion: '1.3-0', rpmVersion: '1.3.0-1.el9', metaVersion: '1.3.0' });
+    const next = feed({ tagName: 'v1.4-0', aptVersion: '1.4-0', rpmVersion: '1.4.0-1.el9', metaVersion: '1.4.0' });
     const { status, output } = checkDrift({ latest: next, stable });
     expect(output).toContain("the site's latest fallback release does not match");
     expect(output).toContain('The stable fallback matches the mirrored release (v1.0-0).');
@@ -79,9 +79,9 @@ describe('release drift check', () => {
   });
 
   it('fails when a rebuilt release ships package versions the fallback does not name', () => {
-    const rebuilt = feed({ ...FALLBACK_RELEASES.latest, aptVersion: '1.2-1' });
+    const rebuilt = feed({ ...FALLBACK_RELEASES.latest, aptVersion: '1.3-1' });
     const { status, output } = checkDrift({ latest: rebuilt, stable });
-    expect(output).toContain('FALLBACK_RELEASES.latest.aptVersion is "1.2-0" but v1.2-0 ships "1.2-1".');
+    expect(output).toContain('FALLBACK_RELEASES.latest.aptVersion is "1.3-0" but v1.3-0 ships "1.3-1".');
     expect(status).toBe(1);
   });
 

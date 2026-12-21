@@ -108,6 +108,7 @@ export default function QuickStartTabs({
       >
         <p className="mb-4 text-sm leading-6 text-gray-300">
           Replace the username and password, then run the command.
+          Use a name such as <code>admin</code>. The image reserves <code>root</code> and reapplies the supplied password on every start by default.
         </p>
         <CommandSnippet command={dockerCommand} label="bash" />
         <TelemetryNote />

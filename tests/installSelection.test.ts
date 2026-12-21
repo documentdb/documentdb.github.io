@@ -117,16 +117,16 @@ describe("install selection links", () => {
 describe("published package availability", () => {
   const assetNames = [
     ...["documentdb-18", "documentdb-common", "documentdb-postgresql-tools"].flatMap((name) => [
-      `ubuntu24.04-${name}_1.2.0_all.deb`,
-      `${name}-1.2.0-1.noarch.rpm`,
+      `ubuntu24.04-${name}_1.3.0_all.deb`,
+      `${name}-1.3.0-1.noarch.rpm`,
     ]),
     ...["amd64", "arm64"].flatMap((arch) => [
-      `ubuntu24.04-documentdb-gateway_1.2.0_${arch}.deb`,
-      `ubuntu24.04-postgresql-18-documentdb_1.2-0_${arch}.deb`,
+      `ubuntu24.04-documentdb-gateway_1.3.0_${arch}.deb`,
+      `ubuntu24.04-postgresql-18-documentdb_1.3-0_${arch}.deb`,
     ]),
     ...["x86_64", "aarch64"].flatMap((arch) => [
-      `documentdb-gateway-1.2.0-1.el9.${arch}.rpm`,
-      `rhel9-postgresql18-documentdb-1.2.0-1.el9.${arch}.rpm`,
+      `documentdb-gateway-1.3.0-1.el9.${arch}.rpm`,
+      `rhel9-postgresql18-documentdb-1.3.0-1.el9.${arch}.rpm`,
     ]),
   ];
   // The commands install from latest, so its feed decides what the page offers.
@@ -153,7 +153,7 @@ describe("published package availability", () => {
     expect(releaseHasPackages(partial, defaultInstallSelection.packages)).toBe(false);
   });
 
-  it.each([null, {}, { tag_name: "v1.2-0", assets: [] }, { tag_name: "../other", assets: [] }])(
+  it.each([null, {}, { tag_name: "v1.3-0", assets: [] }, { tag_name: "../other", assets: [] }])(
     "surfaces malformed or incomplete metadata instead of inventing current versions",
     (payload) => {
       expect(() => parseReleaseInfo(payload)).toThrow();

@@ -276,8 +276,9 @@ export default function PackagesPage() {
 
             <h2 className={stepClass}>2. Set up</h2>
             <p className={stepTextClass}>
-              Creates a private PostgreSQL instance, asks for an admin password, and starts DocumentDB on port 10260.
+              On a clean host, setup creates a private PostgreSQL instance, asks for an admin password, and starts DocumentDB on port 10260.
               Firewall that port first; it listens on all interfaces.
+              If a purge or restore left data behind, setup asks before reusing it and setting the admin password.
             </p>
             {canInstall && <CommandSnippet command={setupCommand} label="Setup" />}
             <p className="mt-2 text-sm text-gray-400">
@@ -338,11 +339,15 @@ export default function PackagesPage() {
             ) : (
               <>
                 <h2 className={stepClass}>1. Start DocumentDB</h2>
-                <p className={stepTextClass}>With Docker running, replace the username and password, then run:</p>
+                <p className={stepTextClass}>
+                  Replace the username and password. Use a name such as <code>admin</code>. The image rejects
+                  built-in role names such as <code>root</code> and reapplies the supplied password on every start by default.
+                </p>
                 {selectionReady && <CommandSnippet command={dockerCommand} label="Docker" />}
                 {selectionReady && <TelemetryNote />}
                 <p className="mt-2 text-sm text-gray-400">
-                  It takes a few seconds to accept connections. Volumes, image versions, and readiness checks are in the{" "}
+                  Wait for <code>=== DocumentDB is ready ===</code> in <code>docker logs documentdb</code>.
+                  For <code>PASSWORD_FILE</code>, existing volumes and image versions, see the{" "}
                   <Link href="/docs/getting-started/docker" className={linkClass}>Docker quickstart</Link>.
                 </p>
                 <h2 className={stepClass}>2. Run your first query</h2>

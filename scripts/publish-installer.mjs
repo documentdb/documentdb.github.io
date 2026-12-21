@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 // Release assets can be replaced, so the digest is pinned too.
 export const installerSource = {
-  release: 'v1.2-0',
-  sha256: '8b97d637d8e96d18fd46afeb2c28a3b48d52990038b0ef0a65d44147c3d5faf0',
+  release: 'v1.3-0',
+  sha256: 'd6424978acd5f42c774afebaf3da36bedf2a0ff604b18b7f5598f8c160eb7c7c',
 };
 
 export async function publishInstaller(outputDirectory = 'out') {

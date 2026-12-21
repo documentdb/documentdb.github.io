@@ -296,7 +296,8 @@ export default async function ArticlePage({ params }: PageProps) {
                                             <p className="mt-2 text-sm text-gray-400">
                                                 With Docker installed, run a local instance on Linux, macOS, or
                                                 Windows. Replace the credential placeholders before running.
-                                                The port stays on loopback.
+                                                Use a username such as <code>admin</code>. The image reapplies the
+                                                supplied password on every start by default. The port stays on loopback.
                                             </p>
                                             <div className="mt-4">
                                                 <CommandSnippet command={dockerQuickRunCommand} label="Start Docker" />

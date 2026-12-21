@@ -150,7 +150,7 @@ export default function ReleasePage() {
                 running, replace the username and password, then run the command. On Windows, run it in WSL.
               </p>
               <CommandSnippet command={dockerCommand} label="bash" />
-              <TelemetryNote />
+              <TelemetryNote image="1.0" />
               <Link href="/docs/getting-started/docker" className={`mt-auto pt-4 text-sm ${linkClass}`}>
                 Docker quick start <span aria-hidden="true">&rarr;</span>
               </Link>
@@ -224,7 +224,7 @@ export default function ReleasePage() {
               </li>
               <li>
                 <span className="font-semibold text-white">Containers:</span> start the 1.0 image on a new volume
-                and reload your data; a newer image does not update an existing volume.{" "}
+                and reload your data.{" "}
                 <Link href="/docs/documentdb-local#upgrading-the-image" className={linkClass}>Upgrading the image</Link>
               </li>
               <li>

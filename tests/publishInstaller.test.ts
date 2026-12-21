@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { FALLBACK_RELEASES } from '../app/lib/releaseInfo';
 import { installerSource, publishInstaller } from '../scripts/publish-installer.mjs';
 
 const originalSource = { ...installerSource };
@@ -22,8 +23,8 @@ afterEach(async () => {
 });
 
 describe('published installer', () => {
-  it('pins a release tag and checksum', () => {
-    expect(installerSource.release).toMatch(/^v\d/);
+  it('pins the latest release tag and an installer checksum', () => {
+    expect(installerSource.release).toBe(FALLBACK_RELEASES.latest.tagName);
     expect(installerSource.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
 

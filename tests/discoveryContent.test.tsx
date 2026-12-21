@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import matter from "gray-matter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PackagesPage from "../app/packages/page";
+import ReleasePage from "../app/v1/page";
 import WhyDocumentDatabasesPage, { metadata as whyDocumentsMetadata } from "../app/why-document-databases/page";
 import ArticlePage, { generateMetadata } from "../app/docs/[section]/[[...slug]]/page";
 import StructuredData, { articleStructuredData } from "../app/components/StructuredData";
@@ -56,8 +57,23 @@ describe("static discovery content", () => {
     expect(html).toContain("sudo apt install");
     expect(html).toContain("sudo dnf install");
     expect(html).toContain("documentdb-setup");
+    expect(html).toContain("asks before reusing");
+    expect(html).toContain("reapplies the supplied password");
     expect(html).not.toContain("Loading installation steps");
     expect(html).not.toContain('aria-pressed="true"');
+  });
+
+  it("keeps usage reporting on both pages and scopes OTLP instructions to the latest image", () => {
+    const current = renderToStaticMarkup(createElement(PackagesPage));
+    const pinned = renderToStaticMarkup(createElement(ReleasePage));
+    for (const html of [current, pinned]) {
+      expect(html).toContain("-e DOCUMENTDB_USAGE_TELEMETRY=false");
+    }
+    expect(current).toContain("--enable-telemetry true");
+    expect(current).toContain("/blob/v1.3-0/documentdb-local/PRIVACY.md");
+    expect(pinned).toContain("documentdb-local:pg17-1.0.0");
+    expect(pinned).toContain("/blob/v1.0-0/documentdb-local/PRIVACY.md");
+    expect(pinned).not.toContain("--enable-telemetry");
   });
 
   it("preserves upstream architecture content", () => {

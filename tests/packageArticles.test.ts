@@ -304,13 +304,13 @@ describe('Linux package articles', () => {
     const offlineGuide = getArticleByPath('linux-packages', ['offline']);
 
     expect(linuxPackagesGuideContent).toContain(
-      'documentdb/blob/v1.2-0/packaging/README.md',
+      'documentdb/blob/v1.3-0/packaging/README.md',
     );
     expect(linuxPackagesGuideContent).toContain(
       '`--load-sample-data` to the setup command to seed the `StoreData` database',
     );
     expect(offlineGuide?.content).toContain(
-      'ubuntu24.04-postgresql-18-documentdb_1.2-0_amd64.deb',
+      'ubuntu24.04-postgresql-18-documentdb_1.3-0_amd64.deb',
     );
     expect(offlineGuide?.content).toContain(
       'pass the five packages for the selected PostgreSQL major',
@@ -339,8 +339,8 @@ describe('Linux package articles', () => {
     expect(linuxPackagesOperationsContent).toContain(
       'Removing packages alone does not',
     );
-    expect(linuxPackagesOperationsContent).toContain(
-      'package removal preserves PostgreSQL data and in-database content',
+    expect(linuxPackagesOperationsContent).toMatch(
+      /package removal preserves PostgreSQL data and in-database content/i,
     );
     expect(linuxPackagesOperationsContent).not.toContain(
       'remove the earlier packages and perform the current',
@@ -406,6 +406,43 @@ describe('Linux package articles', () => {
     expect(source).not.toContain(
       '5 users, 5 products, 4 orders, and 2',
     );
+  });
+
+  it('explains how 1.3 handles credentials, existing volumes and custom initialization', () => {
+    const docker = getArticleByPath('getting-started', ['docker'])!.content.replace(/\s+/g, ' ');
+    expect(docker).toContain('built-in role names such as `root`, `backup` and `read`');
+    expect(docker).toContain('reapplies the supplied password on every start');
+    expect(docker).toContain('--create-user false');
+    expect(docker).toContain('--password-file /run/secrets/documentdb');
+    expect(docker).toContain('refuses to start on another major\'s data');
+    expect(docker).toContain(`pg18-${FALLBACK_RELEASES.latest.metaVersion}`);
+    expect(docker).toContain('spaces, tabs, newlines, backslashes, `*`, `?` or `[`');
+    expect(docker).toContain('skips them on a volume that already holds collections');
+    expect(docker).toContain('reports `unhealthy`');
+  });
+
+  it('mounts the password file without also supplying a password to Docker', () => {
+    const docker = getArticleByPath('getting-started', ['docker'])!.content;
+    const command = getCodeBlocks(docker, 'bash').find((block) => block.includes('PASSWORD_FILE='));
+    expect(command).toBeDefined();
+    const [options, args] = command!.split('ghcr.io/documentdb/documentdb/documentdb-local:latest');
+    expect(options).toContain('target=/run/secrets/documentdb,readonly');
+    expect(options).toContain('-e PASSWORD_FILE=/run/secrets/documentdb');
+    expect(options).not.toContain('-e PASSWORD=');
+    expect(args).toContain('--init-data true');
+  });
+
+  it('separates gateway metrics from usage reporting and documents the working log flag', () => {
+    const docker = getArticleByPath('getting-started', ['docker'])!.content;
+    expect(docker).toContain('-e DOCUMENTDB_USAGE_TELEMETRY=false');
+    expect(docker).toContain('--enable-telemetry true');
+    expect(docker).toContain('OTEL_METRICS_ENABLED=true');
+    expect(docker).toContain('OTEL_EXPORTER_OTLP_ENDPOINT');
+    expect(docker).toContain('http://localhost:4317');
+    for (const guide of [docker, getArticleByPath('getting-started', [])!.content]) {
+      expect(guide).toContain('--log-level debug');
+      expect(guide).not.toMatch(/--log-level.*(?:no-op|does not currently)/);
+    }
   });
 
   it('keeps executable local Docker recipes on loopback with explicit credentials', async () => {
@@ -591,23 +628,61 @@ describe('manual extension upgrade SQL', () => {
     // Setup repoints the gateway at `postgres`, so a gateway on another database must not re-run it.
     expect(text).toMatch(/If your gateway uses another database, take the manual route below\./);
     expect(text).toMatch(/If it uses another database, add the library to\s+`shared_preload_libraries`[\s\S]*?setup would point the\s+gateway back at `postgres`/);
-    // Restarting the whole target would start the gateway before setup updates the extensions.
-    expect(text).toMatch(/restart documentdb-postgresql@18\.service &&\nsudo documentdb-setup/);
-    expect(text).not.toMatch(/restart documentdb-local@18\.target &&\nsudo documentdb-setup/);
+  });
+});
+
+describe('finishing a package upgrade', () => {
+  const guides = [linuxPackagesOperationsContent, readRepoFile('PACKAGE-INSTALL.md')];
+  const upgrades = guides.map((text) => text.match(/^## Upgrading.*$[\s\S]*?(?=^## )/m)![0]);
+
+  it('uses the same package and finish steps in both guides', () => {
+    const steps = upgrades.map((text) => text.split('Hosts already on `latest`')[1].split('**Manual extension updates.**')[0]);
+    expect(steps[0]).toBe(steps[1]);
+    const blocks = getCodeBlocks(steps[0], 'bash');
+    expect(blocks[0]).toContain('sudo apt update &&\nsudo apt upgrade\n');
+    expect(blocks[0]).toMatch(/^sudo dnf upgrade$/m);
+    expect(steps[0]).not.toContain('--only-upgrade');
+    expect(blocks).toContain(
+      'sudo systemctl restart documentdb-local@18.target &&\n' +
+      "sudo documentdb-setup --pg-version 18 --data-dir '/var/lib/documentdb-local/18/data' --pg-port 9718 --yes",
+    );
+    expect(steps[0]).toMatch(/`--no-enable`, run\s+`sudo systemctl restart documentdb-postgresql@18\.service`/);
+    expect(steps[0]).toContain('`pg_ctl` restart command');
+    for (const upgrade of upgrades) {
+      expect(upgrade).toContain('sudo documentdb-setup --target-postgres-instance 18/main --yes');
+      expect(upgrade).not.toMatch(/documentdb-setup[^\n]*--admin-user/);
+      expect(upgrade.replace(/\s+/g, ' ')).toContain('keeps the admin users and their passwords');
+    }
+  });
+
+  it.each(upgrades)('explains the unattended conffile choice and its effect on telemetry in guide %#', (upgrade) => {
+    const text = upgrade.replace(/\s+/g, ' ');
+    expect(text).toContain('/etc/documentdb/gateway/SetupConfiguration.json');
+    expect(text).toContain('end of file on stdin at conffile prompt');
+    expect(text).toContain('-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold');
+    expect(text).toContain('.dpkg-dist');
+    expect(text).toContain('sudo dpkg --force-confold --configure -a');
+    expect(text).toContain('%config(noreplace)');
+    expect(text).toContain('/etc/documentdb/local/<major>/gateway.env');
+    expect(text).toContain('`TelemetryOptions.Metrics.Enabled=false`, `OTEL_METRICS_ENABLED=true` has no effect');
+    expect(text).toContain('OTEL_TRACES_ENABLED=true');
+    expect(text).toContain('OTEL_EXPORTER_OTLP_ENDPOINT');
   });
 });
 
 describe('docs-owned article normalization', () => {
+  const articlePath = (file: string) => path.join(process.cwd(), 'articles', file);
+  const local = articlePath('documentdb-local/index.md');
+  const articles = new Map<string, string>();
+
   beforeEach(() => {
-    const fixturePaths = new Map([
-      [path.join(process.cwd(), 'articles', 'documentdb-local', 'index.md'),
-        fileURLToPath(new URL('./fixtures/documentdb-local/index.md', import.meta.url))],
-    ]);
+    articles.clear();
+    articles.set(local, readRepoFile('tests/fixtures/documentdb-local/index.md'));
     const existsSync = fs.existsSync;
     const readFileSync = fs.readFileSync;
-    vi.spyOn(fs, 'existsSync').mockImplementation((file) => existsSync(fixturePaths.get(file.toString()) ?? file));
+    vi.spyOn(fs, 'existsSync').mockImplementation((file) => articles.has(file.toString()) || existsSync(file));
     vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) =>
-      readFileSync(fixturePaths.get(file.toString()) ?? file, options),
+      articles.get(file.toString()) ?? readFileSync(file, options),
     );
   });
 
@@ -620,6 +695,39 @@ describe('docs-owned article normalization', () => {
     expect(article?.content).toContain('## Built-in sample data');
     expect(article?.content).not.toMatch(/## (Container image tags|Data initialization)/);
     expect(article?.content).not.toContain('on a fresh volume');
+    expect(article?.content).not.toContain('This reference describes 1.2');
+  });
+
+  it('separates the latest image from the pinned 1.2 reference while the old alias is present', () => {
+    const markdown = articles.get(local) + '\n`latest` and `1.2` point to the PostgreSQL 17 image.\n';
+    articles.set(local, markdown);
+    const content = getArticleByPath('documentdb-local', [])!.content;
+    expect(content).toContain('This reference describes 1.2');
+    expect(content).toContain('[Docker Quick Start](/docs/getting-started/docker)');
+    expect(content).not.toContain('`latest` and `1.2`');
+    expect(content).toContain('`1.2` points to the PostgreSQL 17 image.');
+    expect(content).toContain('## Built-in sample data');
+
+    const updated = markdown.replaceAll('1.2', '1.3');
+    articles.set(local, updated);
+    expect(getArticleByPath('documentdb-local', [])!.content).toContain('`latest` and `1.3` point to');
+  });
+
+  it.each([
+    ['configuration', 'This page covers the most commonly adjusted settings in DocumentDB 1.2.'],
+    ['functions', '> **This page describes DocumentDB 1.2**.'],
+  ])('clarifies the 1.3 defaults only for the old %s reference', (file, intro) => {
+    const source = articlePath(`postgres-api/${file}.md`);
+    articles.set(source, intro);
+    const content = getArticleByPath('postgres-api', [file])!.content;
+    expect(content).toContain(intro);
+    expect(content).toContain('`documentdb.enablePreImages` and `documentdb.enableCompactVacuumFull` default to `on`');
+    expect(content).toContain('blocks reads and writes');
+    expect(content.includes('TelemetryOptions')).toBe(file === 'configuration');
+
+    const updated = intro.replace('1.2', '1.3');
+    articles.set(source, updated);
+    expect(getArticleByPath('postgres-api', [file])!.content).toBe(updated);
   });
 });
 
@@ -642,10 +750,42 @@ describe('release channels', () => {
     expect(pinnedOption.replace(/\s+/g, ' ')).toContain('the package manager never upgrades it');
     expect(text.indexOf(stableOption)).toBeGreaterThan(block);
     expect(text.indexOf(pinnedOption)).toBeGreaterThan(block);
-    expect(text.replace(/\s+/g, ' ')).toContain('on a host where DocumentDB is already installed it changes no packages');
+    const prose = text.replace(/\s+/g, ' ');
+    expect(prose).toContain('the channel this host already follows, otherwise `latest`');
+    expect(prose).toContain('never rewrites the repository file');
+    expect(prose).toContain('Rerun with `--version latest`');
+    expect(prose).toContain('Removing the file to switch channels works only before installation');
+    expect(prose).toContain('--yes --accept-external-listen --admin-password-file');
+    expect(prose).toContain('`--packages-only` to skip setup');
+    expect(prose).toContain('reports status without upgrading packages or changing credentials');
+    expect(prose).toContain('left data in the default directory, `install.sh` stops');
+    expect(prose).not.toMatch(/(?:documentdb-)?install\.sh --(?:restore|confirm-destroy)/);
     // RCs exist only for disposable testing, so the pages do not offer them.
     expect(text).not.toMatch(/--version [^\s`]*rc/i);
   });
+
+  it.each([linuxPackagesOperationsContent, readRepoFile('PACKAGE-INSTALL.md')])(
+    'distinguishes preserved setup state from reuse after a purge in guide %#', (guide) => {
+      const text = guide.replace(/\s+/g, ' ');
+      expect(text).toContain('Reinstalling re-enables `documentdb-local@18.target` only if it was enabled before removal');
+      expect(text).toContain('Purging keeps the `documentdb-gateway` system account');
+      expect(text).toContain('| `apt remove documentdb-18` | kept | kept |');
+      expect(text).toContain('| `documentdb-setup --restore --pg-version 18` | removed | kept |');
+      expect(text).toContain('| `apt purge documentdb-18` or `dnf remove documentdb-18` | removed | kept |');
+      expect(text).toContain('| `documentdb-local-reset --pg-version 18 --confirm-destroy` | removed | **deleted** |');
+      expect(text).toContain("Reuse the existing data in /var/lib/documentdb-local/18/data: its databases are kept and the password of 'admin' is set to the one given now. Continue? [y/N]");
+      expect(text).toContain('running without a TTY aborts setup');
+      expect(text).toContain('`--yes` accepts reuse with a warning');
+    },
+  );
+
+  it.each([linuxPackagesOperationsContent, readRepoFile('PACKAGE-INSTALL.md')])(
+    'shows the packaged gateway version and requires the per-major package in guide %#', (guide) => {
+      expect(guide).toContain(`documentdb-gateway --version        # DocumentDB version (${latest.metaVersion} on latest)`);
+      expect(guide).toContain('The documentdb-17 package is not installed. Install it first (sudo apt install documentdb-17)');
+      expect(guide).not.toContain('documentdb.control is missing');
+    },
+  );
 
   it('keeps the plain installer on the 1.0 page and names the 1.0.0 pin beside it', () => {
     const source = readRepoFile('app/v1/page.tsx');
@@ -666,6 +806,12 @@ describe('release channels', () => {
     expect(text.replace(/\s+/g, ' ')).toContain(
       `These commands use the \`latest\` channel. For \`stable\` (${stable.tagName}), write \`stable\` in place of \`latest\` in the DocumentDB APT line, or use \`${stableBaseurl}\` on EL9.`,
     );
+  });
+
+  it('pins documentdb-18 to the latest DEB and RPM package versions', () => {
+    const guide = readRepoFile('PACKAGE-INSTALL.md');
+    expect(guide).toContain(`sudo apt install documentdb-18=${latest.metaVersion}\n`);
+    expect(guide).toContain(`sudo dnf install documentdb-18-${latest.metaRpmVersion}\n`);
   });
 
   it('installs from latest on /packages and shows stable from its own feed', () => {
@@ -698,8 +844,11 @@ describe('release channels', () => {
       linuxPackagesOperationsContent.indexOf('## Upgrading'),
     );
     const text = operations!.replace(/\s+/g, ' ');
-    expect(text).toContain('This is one-way: 1.0 does not run correctly on data that 1.2 has updated');
-    expect(operations).toContain('```bash\nsudo documentdb-setup --pg-version 18 --yes\n```');
+    expect(text).toContain('This is one-way: 1.0 does not run correctly on data that 1.3 has updated');
+    expect(operations).toContain('[finish the upgrade](#finish-the-upgrade)');
+    for (const guide of [linuxPackagesOperationsContent, packageInstall]) {
+      expect(guide).toContain('### Finish the upgrade');
+    }
     expect(operations).not.toMatch(/documentdb-setup[^\n]*--admin-user/);
     expect(operations).toContain('sudo apt upgrade');
     expect(operations).toContain('sudo dnf upgrade');

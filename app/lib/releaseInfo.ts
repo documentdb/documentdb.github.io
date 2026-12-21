@@ -45,12 +45,12 @@ export const releaseInfoPaths: Record<ReleaseChannel, string> = {
 // Reference releases, not evidence of availability; check_release_drift.js parses these literals.
 export const FALLBACK_RELEASES: Record<ReleaseChannel, ReleaseInfo> = {
   latest: {
-    tagName: "v1.2-0",
-    aptVersion: "1.2-0",
-    rpmVersion: "1.2.0-1.el9",
-    metaVersion: "1.2.0",
-    metaRpmVersion: "1.2.0-1",
-    releaseUrl: "https://github.com/documentdb/documentdb/releases/tag/v1.2-0",
+    tagName: "v1.3-0",
+    aptVersion: "1.3-0",
+    rpmVersion: "1.3.0-1.el9",
+    metaVersion: "1.3.0",
+    metaRpmVersion: "1.3.0-1",
+    releaseUrl: "https://github.com/documentdb/documentdb/releases/tag/v1.3-0",
     assetNames: [],
   },
   stable: {

@@ -13,7 +13,7 @@ import {
   buildRpmInstallCommand,
   buildSetupCommand,
 } from '../lib/packageInstall';
-import { documentdbDiscordUrl } from './externalLinks';
+import { documentdbDiscordUrl, documentdbLocalPrivacyUrl } from './externalLinks';
 
 const articlesDirectory = path.join(process.cwd(), 'articles');
 
@@ -30,9 +30,11 @@ const virtualSections: Record<string, { landingTitle: string; pages: { slug: str
   },
 };
 
-// The documentdb-local image reports usage by default from 1.0; every Docker start command carries the opt-out.
-const documentdbLocalTelemetryNote = `> [!NOTE]
-> The DocumentDB Local image sends usage telemetry by default. To turn it off, add \`-e DOCUMENTDB_USAGE_TELEMETRY=false\` before the image name. See [Usage telemetry](/docs/documentdb-local#usage-telemetry) and the [privacy statement](https://github.com/documentdb/documentdb/blob/v1.0-0/documentdb-local/PRIVACY.md).`;
+// Keep the credential warning and usage opt-out beside every Docker start command.
+const documentdbLocalRunNote = `> [!NOTE]
+> Choose a username such as \`admin\`. The image rejects built-in role names such as \`root\`, \`backup\` and \`read\`. By default it reapplies the supplied password on every start, including on an existing volume.
+>
+> The image sends usage telemetry by default. Add \`-e DOCUMENTDB_USAGE_TELEMETRY=false\` before the image name to turn it off. Gateway metrics over OTLP are a separate opt-in. See [Usage telemetry](/docs/documentdb-local#usage-telemetry) and the [privacy statement](${documentdbLocalPrivacyUrl}).`;
 
 const dockerGuideContent = `# Docker Quick Start
 
@@ -63,20 +65,44 @@ docker run -dt --name documentdb \\
   --init-data true
 \`\`\`
 
-${documentdbLocalTelemetryNote}
+${documentdbLocalRunNote}
 
-> Replace \`<YOUR_USERNAME>\` and \`<YOUR_PASSWORD>\` with your own credentials.
+> Replace \`<YOUR_USERNAME>\` and \`<YOUR_PASSWORD>\` with your own credentials. Pass image options after the image name, with each value as a separate argument (for example, \`--init-data true\`).
 >
 > \`-p 127.0.0.1:10260:10260\` keeps the endpoint on loopback. A bare \`-p 10260:10260\`
 > publishes it on **every** interface, which is rarely what you want on a laptop.
 >
 > \`--init-data true\` seeds the built-in sample data into \`StoreData\`, which the
-> verification step below queries. It is **not** enabled by default — without it the
-> container starts with no \`StoreData\` database and \`use StoreData\` returns nothing. The data is
+> verification step below queries. A fresh volume starts without \`StoreData\` by default. The data is
 > seeded once per data volume. Existing volumes keep the sample data they were seeded with;
 > re-create the volume to seed again. See
 > [DocumentDB Local](/docs/documentdb-local) for \`--init-data-path\`, certificate setup,
 > and additional runtime options.
+
+Keep \`USERNAME\` to 63 bytes or fewer. The names \`public\` and \`none\` are reserved.
+The image also rejects the prefixes \`documentdb\`, \`citus\`, \`pg\` and \`internal_role\` regardless of case.
+
+To keep the password out of \`docker inspect\`, save it in a file named \`documentdb-password\`
+that the container can read. Run this command **instead of** the first \`docker run\`.
+
+\`\`\`bash
+docker run -dt --name documentdb \\
+  -p 127.0.0.1:10260:10260 \\
+  -e USERNAME='<YOUR_USERNAME>' \\
+  --mount type=bind,source="$PWD/documentdb-password",target=/run/secrets/documentdb,readonly \\
+  -e PASSWORD_FILE=/run/secrets/documentdb \\
+  ghcr.io/documentdb/documentdb/documentdb-local:latest \\
+  --init-data true
+\`\`\`
+
+You can replace \`-e PASSWORD_FILE=...\` with \`--password-file /run/secrets/documentdb\` after the image name.
+Do not combine a password file with \`PASSWORD\` or \`--password\`. Use one nonempty line of
+UTF-8 text without control characters. The image strips one trailing LF or CRLF and rejects
+an unreadable or empty file or one containing a NUL byte.
+
+To keep password changes made by a client, start the existing volume with \`--create-user false\`.
+This also lets you keep an existing user named after a built-in role. If you load data, supply
+that user's current password.
 
 ## Verify the container
 
@@ -91,8 +117,11 @@ You should see the container in an \`Up\` state with port \`10260\` published.
 > readiness banner, or the first \`mongosh\` call fails with a connection error:
 >
 > \`\`\`bash
-> until docker logs documentdb 2>&1 | grep -q "=== DocumentDB is ready ==="; do sleep 2; done
+> docker logs -f documentdb
 > \`\`\`
+>
+> Once you see \`=== DocumentDB is ready ===\`, press Ctrl+C to stop following the logs.
+> If the container exits first, check the last error before retrying.
 
 ## Verify the connection
 
@@ -109,7 +138,7 @@ mongosh localhost:10260 \\
   --tlsAllowInvalidCertificates
 \`\`\`
 
-Then run a quick health check. The sample data below needs \`--init-data true\` on the \`docker run\` above — without it \`StoreData\` does not exist:
+Then run a quick health check. On a fresh volume, the sample query needs \`--init-data true\` on the \`docker run\` above.
 
 \`\`\`javascript
 db.runCommand({ ping: 1 })
@@ -133,9 +162,9 @@ If you prefer certificate validation instead of \`--tlsAllowInvalidCertificates\
 
 The quick start command above is ideal for disposable local environments. When you need more control:
 
-- Use \`--data-path\` with a mounted host directory to keep data across container restarts
-- Omit \`--init-data true\` if you want an empty instance instead of the \`StoreData\` collections
-- Use \`--init-data-path\` to run your own \`.js\` initialization scripts with \`mongosh\` at startup
+- Mount a named volume at \`/data\` to keep data when you replace the container. If you change the mount point, set \`DATA_PATH\` or \`--data-path\` to match. When the image starts PostgreSQL, it rejects paths containing spaces, tabs, newlines, backslashes, \`*\`, \`?\` or \`[\`.
+- If the first boot is interrupted during extension setup, the next boot creates any missing extensions.
+- Use \`--init-data-path\` for custom \`.js\` scripts. The image skips them on a volume that already holds collections. If a script fails, the container exits. On restart with those scripts it reports \`unhealthy\` and skips the failed run. Fix the scripts and use a fresh volume to retry, or start without the scripts to keep the volume as it is.
 
 The built-in \`StoreData\` sample dataset includes 41,505 documents in \`stores\` and 2 documents in \`ratings\`.
 
@@ -148,7 +177,7 @@ docker restart documentdb
 docker logs documentdb       # gateway and startup output
 \`\`\`
 
-To update the image or start over:
+To start over with the disposable container above, remove it and its anonymous volume.
 
 \`\`\`bash
 # DESTROYS the container and its anonymous data volume
@@ -160,6 +189,12 @@ docker pull ghcr.io/documentdb/documentdb/documentdb-local:latest
 Until you remove it, re-running \`docker run --name documentdb\` fails with
 \`Conflict. The container name "/documentdb" is already in use\`. Mount a named volume
 (\`-v documentdb-data:/data\`) before storing anything you want to keep.
+
+To upgrade, back up the volume and mount it on the new container. Match the volume's PostgreSQL
+major. The \`latest\` image uses PostgreSQL 17. For PostgreSQL 18, use \`pg18-1.3.0\`.
+Version 1.3 refuses to start on another major's data. Only an untouched image template is
+reinitialized. To change majors, dump the data with the matching image and restore it into
+a new volume.
 
 From 1.2, the image updates the DocumentDB extensions on an existing 1.0 or later data volume
 when it starts, and logs \`Updating the DocumentDB extensions on this data volume\`. If the
@@ -175,7 +210,8 @@ If something does not work as expected:
 
 - Confirm port \`10260\` is available and that \`docker ps\` shows the container running
 - Inspect startup, authentication, and TLS errors with \`docker logs documentdb\`
-- For more gateway detail, re-create the container with \`-e DOCUMENTDB_LOG_LEVEL=debug\`. The \`--log-level\` flag is validated at startup but does not currently change what the container logs, and environment variables are fixed at \`docker run\` — \`docker restart\` cannot change either.
+- For more gateway detail, re-create the container with \`--log-level debug\` after the image name. \`DOCUMENTDB_LOG_LEVEL\` takes precedence, followed by \`RUST_LOG\` and then \`--log-level\`.
+- To export gateway metrics over OTLP, add \`--enable-telemetry true\` after the image name. This sets \`OTEL_METRICS_ENABLED=true\` unless you already set it. Point \`OTEL_EXPORTER_OTLP_ENDPOINT\` at your collector. The default \`http://localhost:4317\` is inside the container. This flag leaves usage telemetry unchanged.
 - Use the certificate flow in [DocumentDB Local](/docs/documentdb-local) if your client should validate TLS certificates
 - Use [Mongo Shell Quick Start](/docs/getting-started/mongo-shell-quickstart) for a fuller shell walkthrough
 
@@ -202,7 +238,7 @@ The current official release publishes the full stack — extension, gateway, se
 > Already running DocumentDB from packages? Follow [Upgrading](/docs/linux-packages#upgrading) instead of installing again. Hosts that ran a 1.0 release candidate have no upgrade path; use a clean host. Removing packages preserves database files; reinstalling is not a data reset.
 
 > [!NOTE]
-> Need another distribution or PostgreSQL major? On Debian 13 and 14 or Ubuntu 26.04 and 26.10, [PGDG publishes the extension](https://github.com/documentdb/docs/blob/main/getting-started/prebuilt-packages.md#pgdg-extension-packages) as \`postgresql-N-documentdb\` for PostgreSQL 15 to 18. It is extension only, with no gateway or setup wizard. Otherwise, we welcome community builds. Check out the \`v1.2-0\` tag, pass \`--version 1.2.0\`, and use the version-parameterized [packaging scripts](https://github.com/documentdb/documentdb/blob/v1.2-0/packaging/README.md). \`build_packages.sh\` builds the extension, \`gateway/build_gateway_packages.sh\` builds the gateway, and \`build_extra_packages.sh\` builds the common, tools, stand-alone, and meta packages. PostgreSQL 15 is extension-only because the setup tools require PostgreSQL 16 or newer. These builds are on demand and are not official release assets hosted by documentdb.io.
+> Need another distribution or PostgreSQL major? On Debian 13 and 14 or Ubuntu 26.04 and 26.10, [PGDG publishes the extension](https://github.com/documentdb/docs/blob/main/getting-started/prebuilt-packages.md#pgdg-extension-packages) as \`postgresql-N-documentdb\` for PostgreSQL 15 to 18. It is extension only, with no gateway or setup wizard. Otherwise, we welcome community builds. Check out the \`v1.3-0\` tag, pass \`--version 1.3.0\`, and use the version-parameterized [packaging scripts](https://github.com/documentdb/documentdb/blob/v1.3-0/packaging/README.md). \`build_packages.sh\` builds the extension, \`gateway/build_gateway_packages.sh\` builds the gateway, and \`build_extra_packages.sh\` builds the common, tools, stand-alone, and meta packages. PostgreSQL 15 is extension-only because the setup tools require PostgreSQL 16 or newer. These builds are on demand and are not official release assets hosted by documentdb.io.
 
 You do not need PostgreSQL already installed — the setup wizard creates and manages its own instance. The install does add the PGDG repository and pull PostgreSQL, PostGIS and around 160 packages (about 140 MB), so pick a host you are willing to have PGDG on.
 
@@ -215,12 +251,36 @@ curl -fsSLo documentdb-install.sh https://documentdb.io/install.sh &&
 sudo sh documentdb-install.sh
 \`\`\`
 
-This installs the current release (v1.2-0) from the \`latest\` channel of the package repository, on PostgreSQL 18; add \`--pg-major 17\` for 17. The host keeps that channel, so \`apt upgrade\` and \`dnf upgrade\` follow \`latest\` to new releases. To choose another release, add one option:
+The default is the channel this host already follows, otherwise \`latest\`.
+On a clean host this installs v1.3-0 from the \`latest\` channel on PostgreSQL 18.
+Add \`--pg-major 17\` for 17. Future \`apt upgrade\` or \`dnf upgrade\` runs follow that channel.
+To choose another release, add one option:
 
 - \`--stable\`: the \`stable\` channel, which serves v1.0-0 and takes new releases later than \`latest\`.
-- \`--version 1.0.0\`: exactly that release (1.0.0 or later), downloaded from its GitHub release. No DocumentDB repository is configured, so the package manager never upgrades it.
+- \`--version 1.0.0\`: exactly that release (1.0.0 or later), downloaded from its GitHub
+  release and checked against its \`SHA256SUMS\`. No DocumentDB repository is configured,
+  so the package manager never upgrades it. The installer also accepts \`X.Y-Z\`,
+  \`vX.Y-Z\` and \`X.Y\` (\`1.3\` means \`1.3.0\`). It refuses a pin on a host with a DocumentDB
+  repository or a different version of the shared packages or the selected major's packages.
 
-The installer only sets up new installs: on a host where DocumentDB is already installed it changes no packages. To move an existing install to a newer release, follow [Upgrading](/docs/linux-packages#upgrading).
+The installer refuses a channel mismatch and never rewrites the repository file.
+For example, if the host follows \`latest\`, it refuses \`--stable\`. Rerun with
+\`--version latest\` to keep the current channel. Removing the file to switch channels
+works only before installation. To move an installed host to \`latest\`,
+[edit the repository file yourself](/docs/linux-packages#switch-from-stable-to-latest).
+
+On a configured instance the installer reports status without upgrading packages or
+changing credentials. To change versions, follow [Upgrading](/docs/linux-packages#upgrading).
+
+If a purge or \`documentdb-setup --restore\` left data in the default directory, \`install.sh\`
+stops. To keep it, install the packages manually and run \`documentdb-setup\` for that
+PostgreSQL major. To discard it, see [Remove or reset](/docs/linux-packages#remove-or-reset).
+
+For unattended installation, firewall the gateway port first, then add
+\`--yes --accept-external-listen --admin-password-file /secure/path/password\`.
+\`--admin-user\` and \`--listen-port\` change the defaults (\`admin\` and \`10260\`).
+Use \`--dry-run\` to preview the commands, \`--packages-only\` to skip setup or
+\`--no-enable\` to provision without starting or enabling the systemd target.
 
 ## Install
 
@@ -273,7 +333,12 @@ Installing the packages puts files on disk; it does not create a database or sta
 ${buildSetupCommand('18')}
 \`\`\`
 
-It creates a new private PostgreSQL 18 instance, installs the extensions, starts the gateway, and enables it at boot. It **prompts for the admin password**. The explicit major and fresh-instance flags keep another installed PostgreSQL major or an existing system cluster from being selected accidentally.
+On a clean host it creates a private PostgreSQL 18 instance, installs the extensions and starts the gateway. It **prompts for the admin password** and enables the stack at boot on systemd hosts.
+
+> If a purge or \`documentdb-setup --restore\` left PostgreSQL data, setup asks before
+> reusing it. Without a TTY, setup aborts unless you pass \`--yes\`.
+> **\`--yes\` accepts reuse and sets the named admin's password to the one you supply.**
+> For a custom data directory, pass the original \`--data-dir\` again.
 
 Sample data is opt-in. Add \`--load-sample-data\` to the setup command to seed the \`StoreData\` database with 41,505 documents in \`stores\` and 2 documents in \`ratings\`. This requires \`mongosh\`; the command above leaves the new instance empty.
 
@@ -311,7 +376,7 @@ A database and collection are created on first write:
 - \`Unable to locate package documentdb-18\` (apt) / \`No match for argument: documentdb-18\` (dnf) — the DocumentDB repository was not added, or the host is not in the current release matrix. Check [Linux packages installation](/packages?method=packages)
 - \`documentdb-18 : Depends: postgresql-18 but it is not installable\` — PGDG was not added first
 - \`nothing provides libqhull_r.so.7\` — CRB or CodeReady Builder was not enabled for the selected EL9 family
-- \`MongoServerError: Invalid key\` — empty or wrong password; a bare \`-p\` prompts, so a non-interactive shell sends nothing
+- \`Authentication failed\` — check the username and password, including whether the password has expired. A bare \`-p\` prompts for the password and needs an interactive shell.
 - Anything else — \`sudo documentdb-setup --status\` reports the listener, service states and resolved paths
 
 More failure modes, including hosts without systemd: [Operating a package install](/docs/linux-packages#troubleshooting).
@@ -369,7 +434,7 @@ account; keep the private key restricted but readable, for example
 
 \`\`\`bash
 sudo documentdb-setup --status      # gateway listener, service states, resolved paths
-documentdb-gateway --version        # DocumentDB version
+documentdb-gateway --version        # DocumentDB version (1.3.0 on latest)
 dpkg -l | grep documentdb           # or: rpm -qa | grep documentdb
 \`\`\`
 
@@ -381,7 +446,7 @@ dpkg -l | grep documentdb           # or: rpm -qa | grep documentdb
 | PostgreSQL log | systemd: \`journalctl -u documentdb-postgresql@18.service\` · otherwise \`/var/lib/documentdb-local/<major>/data/pglog.log\` |
 | Setup state / gateway env | \`/etc/documentdb/local/<major>/setup.conf\`, \`.../gateway.env\` |
 
-On a systemd host both services log to the journal; the log **files** above exist only when \`documentdb-setup\` falls back to its non-systemd \`nohup\` mode. \`documentdb-setup --status\` prints whichever applies to your host.
+The setup summary shows the log locations for your host. With systemd, use the journal. Without it, check the log files above.
 
 Units are templated per PostgreSQL major:
 
@@ -426,7 +491,7 @@ Use the extension package for your PostgreSQL major: \`postgresql-N-documentdb\`
 or \`postgresqlN-documentdb\` on EL9. You own PostgreSQL configuration, extension activation,
 and service restarts. Create \`documentdb_extended_rum\` as well as \`documentdb\`:
 \`CREATE EXTENSION documentdb CASCADE\` does not pull it in, and without it every index
-creation fails. Follow the matching release's [manual package instructions](https://github.com/documentdb/documentdb/blob/v1.2-0/packaging/README.md),
+creation fails. Follow the matching release's [manual package instructions](https://github.com/documentdb/documentdb/blob/v1.3-0/packaging/README.md),
 or the [extension-only offline instructions](/docs/linux-packages/offline#smaller-offline-cases)
 when PostgreSQL and all extension dependencies are already installed.
 
@@ -448,45 +513,98 @@ For an adopted instance, use the operator's existing PostgreSQL connection inste
 ## Upgrading
 
 Package installs from v0.116 or v0.117 upgrade in place to 1.0 from the \`stable\` channel; to
-take a 1.0.0 install to 1.2, [switch it to \`latest\`](#switch-from-stable-to-latest). Move the entire stack
-together; upgrading only \`postgresql-N-documentdb\` does not update the gateway, tools,
-common payload, or \`documentdb-N\`. These steps use systemd; upgrading a host without it isn't covered here.
-On a package-managed private PostgreSQL 18 instance:
+take a 1.0.0 install to 1.3, [switch it to \`latest\`](#switch-from-stable-to-latest).
+Upgrade the whole stack together. Upgrading only \`postgresql-N-documentdb\` leaves the
+gateway, tools, common payload and \`documentdb-N\` at their previous versions.
+
+Back up your data before moving to 1.3. Check your clients, maintenance jobs and PostgreSQL settings.
+
+- Remove retired settings such as \`documentdb.enablePerCollectionPlannerStatistics\` and
+  \`documentdb.enableDistinctIndexPushdown\`. PostgreSQL warns about them in \`postgresql.conf\`
+  and rejects \`SET\` commands that name them.
+- Check \`writeConcern\`. For acknowledged writes to a single node, use \`w: 1\` or \`w: "majority"\`. The gateway returns
+  \`BadValue\` for \`w\` from 2 through 50 and \`FailedToParse\` for \`wtimeout\` above 2,147,483,647 ms.
+- Check for parallel arrays before building compound indexes. Indexes that track per-path
+  metadata reject parallel arrays by default.
+- Schedule \`compact\` with \`mode: "full"\` for a maintenance window. It now runs a blocking
+  \`VACUUM FULL\` by default.
 
 > [!WARNING]
 > A host that ran a 1.0 release candidate (RC1 or RC2) has no upgrade path. Move it to a
 > clean host or a new, empty PostgreSQL instance and follow the
 > [fresh installation](/docs/getting-started/packages). Removing packages alone does not create a
-> fresh database: package removal preserves PostgreSQL data and in-database content, and a
-> later setup run reuses an initialized data directory.
+> fresh database. Package removal preserves PostgreSQL data and in-database content.
+> After a purge, setup asks before reusing that data.
+
+On a host with both PostgreSQL 17 and 18, \`documentdb-common\`, \`documentdb-gateway\` and
+\`documentdb-postgresql-tools\` serve both majors. Stop both gateways before upgrading and
+finish the upgrade for each major. For a manual update or an adopted PostgreSQL instance,
+stop the relevant gateway first (\`sudo systemctl stop documentdb-gateway-local@18.service\`
+for PostgreSQL 18).
+
+Hosts already on \`latest\` reach 1.3 with a plain upgrade. For unattended APT upgrades
+with local configuration changes, use the alternative command below.
 
 \`\`\`bash
 # Debian / Ubuntu
-sudo systemctl stop documentdb-gateway-local@18.service &&
 sudo apt update &&
-sudo apt install --only-upgrade documentdb-18 postgresql-18-documentdb \\
-  documentdb-common documentdb-gateway documentdb-postgresql-tools
+sudo apt upgrade
 
-# EL9: use this instead of the apt commands above
-sudo systemctl stop documentdb-gateway-local@18.service &&
-sudo dnf upgrade documentdb-18 postgresql18-documentdb \\
-  documentdb-common documentdb-gateway documentdb-postgresql-tools
+# EL9
+sudo dnf upgrade
 \`\`\`
 
-Upgrading the packages does not update the database catalog. The simplest way is to restart
-PostgreSQL so it loads the new libraries, then re-run setup with the options you installed with.
-Setup updates the extensions and then starts the gateway:
+**Edited configuration files.** Version 1.3 changes \`/etc/documentdb/gateway/SetupConfiguration.json\`.
+If you edited it, \`dpkg\` asks which version to keep. Without a terminal, even \`-y\` can
+leave packages unconfigured with \`end of file on stdin at conffile prompt\`.
+To keep your copy during an unattended upgrade, run \`sudo apt update\` and use this
+instead of \`sudo apt upgrade\`.
 
 \`\`\`bash
-sudo systemctl restart documentdb-postgresql@18.service &&
-sudo documentdb-setup --pg-version 18 --use-new-postgres-instance --admin-user admin
+sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \\
+  -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
 \`\`\`
 
-Setup adds any missing \`shared_preload_libraries\` entries and updates the extensions, but only in
-the \`postgres\` database. If your gateway uses another database, take the manual route below. It also asks for the admin password and sets it on the existing admin
-user: enter the current password to keep it.
+The new default is saved alongside your file as \`.dpkg-dist\`. If the upgrade already
+stopped at the prompt, run \`sudo dpkg --force-confold --configure -a\` to recover.
+On EL9, RPM uses \`%config(noreplace)\` and keeps a modified file without prompting.
 
-To update by hand, or for every other database that has DocumentDB installed, first check that
+**Gateway telemetry.** In \`/etc/documentdb/local/<major>/gateway.env\`, set
+\`OTEL_METRICS_ENABLED=true\` or \`OTEL_TRACES_ENABLED=true\` to enable exports and
+\`OTEL_EXPORTER_OTLP_ENDPOINT\` to select the collector (default \`http://localhost:4317\`).
+Explicit \`TelemetryOptions\` keys in \`SetupConfiguration.json\` take precedence.
+If \`--force-confold\` kept the 1.2 setting \`TelemetryOptions.Metrics.Enabled=false\`,
+\`OTEL_METRICS_ENABLED=true\` has no effect. Remove the matching JSON keys to use the
+environment, or set \`TelemetryOptions.Metrics.Enabled\` and \`TelemetryOptions.Tracing.Enabled\`
+to \`false\` to keep both exports off. Restart the gateway after changing these settings.
+
+### Finish the upgrade
+
+The \`documentdb-18\` package prints two steps for a configured private PostgreSQL 18
+instance. The package scripts can restart an active gateway, but never restart PostgreSQL
+or run SQL. These steps assume the gateway uses \`postgres\`.
+If your gateway uses another database, take the manual route below.
+
+1. Restart PostgreSQL to load the new libraries. If you used \`--no-enable\`, run
+   \`sudo systemctl restart documentdb-postgresql@18.service\` instead of restarting the
+   target so the gateway stays down. Without systemd, use the printed \`pg_ctl\` restart command.
+2. Run setup with the printed \`--data-dir\` and \`--pg-port\`. Add \`--no-enable\` if you used
+   it before. Without \`--admin-user\`, setup runs \`ALTER EXTENSION ... UPDATE\` and keeps
+   the admin users and their passwords.
+
+The example uses the default directory and port and adds \`--yes\` to the printed setup
+command so it can run without a terminal.
+
+\`\`\`bash
+sudo systemctl restart documentdb-local@18.target &&
+sudo documentdb-setup --pg-version 18 --data-dir '/var/lib/documentdb-local/18/data' --pg-port 9718 --yes
+\`\`\`
+
+Setup adds missing \`shared_preload_libraries\` entries and updates the extensions only in
+the \`postgres\` database.
+
+**Manual extension updates.** To update by hand, or for every other database that has
+DocumentDB installed, first check that
 the extended RUM library is preloaded:
 
 \`\`\`bash
@@ -514,25 +632,19 @@ sudo systemctl start documentdb-gateway-local@18.service
 \`-1\` runs the statements as one transaction: if any fails, every extension stays at its old version
 and the gateway stays stopped. \`-X\` skips \`~/.psqlrc\`, which could otherwise turn \`ON_ERROR_STOP\` off. If DocumentDB is installed in other databases too, run the \`psql\` part for each of them, with
 that \`-d\`, before the last line, so the gateway starts only after every database is updated.
-PostgreSQL applies intermediate upgrade scripts automatically. Take a backup first.
+PostgreSQL applies intermediate upgrade scripts automatically.
 
-On a host with both PostgreSQL 17 and 18, \`documentdb-common\`, \`documentdb-gateway\` and
-\`documentdb-postgresql-tools\` serve both majors, so upgrading them affects both: stop both gateways
-(\`documentdb-gateway-local@17.service\` and \`@18.service\`) before upgrading, then update each major.
-
-For an adopted PostgreSQL instance, setup never restarts PostgreSQL. Stop the gateway
-(\`documentdb-gateway-local@18.service\`) before upgrading, restart the operator-managed PostgreSQL
-service yourself, then re-run
-\`documentdb-setup --pg-version 18 --target-postgres-instance 18/main --admin-user admin\` (with your cluster name); it
-updates the extensions and then starts the gateway. If
-setup has to change \`shared_preload_libraries\`, it exits without updating the extensions: restart
-PostgreSQL and run it once more. By hand, use that instance's own \`psql\` connection.
+For an adopted PostgreSQL instance, setup never restarts PostgreSQL. After the package upgrade, run
+\`sudo documentdb-setup --target-postgres-instance 18/main --yes\` with your cluster name.
+If PostgreSQL still has the old libraries loaded or the preload settings changed, setup prints
+the restart and setup commands and exits before updating the extensions. Run both commands
+in order. For a manual update, use that instance's own \`psql\` connection.
 
 ## Switch from \`stable\` to \`latest\`
 
-\`stable\` still serves 1.0.0 and takes new releases later than \`latest\`, which serves 1.2. To move a
-1.0.0 install to 1.2 now, point its one repository file at \`latest\` and upgrade the packages.
-This is one-way: 1.0 does not run correctly on data that 1.2 has updated, so back up the data
+\`stable\` still serves 1.0.0 and takes new releases later than \`latest\`, which serves 1.3. To move a
+1.0.0 install to 1.3 now, point its one repository file at \`latest\` and upgrade the packages.
+This is one-way: 1.0 does not run correctly on data that 1.3 has updated, so back up the data
 directory first.
 
 \`\`\`bash
@@ -546,18 +658,33 @@ sudo sed -i 's|/rpm/rhel9$|/rpm/latest/rhel9|' /etc/yum.repos.d/documentdb.repo 
 sudo dnf upgrade
 \`\`\`
 
-Then re-run setup with the PostgreSQL major, plus any \`--data-dir\` or \`--pg-port\` you installed
-with. It restarts PostgreSQL once to load the new libraries, updates the extensions, and starts the
-gateway; without \`--admin-user\` it keeps every admin user and password:
-
-\`\`\`bash
-sudo documentdb-setup --pg-version 18 --yes
-\`\`\`
-
-For an adopted PostgreSQL instance, run \`sudo documentdb-setup --target-postgres-instance 18/main --yes\`
-(with your cluster name) instead, then the restart and setup commands it prints.
+Then [finish the upgrade](#finish-the-upgrade) using the restart and extension update
+steps for your instance.
 
 ## Remove or reset
+
+On systemd hosts, \`apt remove documentdb-18\` stops the instance. Reinstalling re-enables
+\`documentdb-local@18.target\` only if it was enabled before removal. Purging keeps the
+\`documentdb-gateway\` system account so retained files keep their owner.
+
+| Action | Setup state | Data under \`/var/lib/documentdb-local/18\` |
+| --- | --- | --- |
+| \`apt remove documentdb-18\` | kept | kept |
+| \`documentdb-setup --restore --pg-version 18\` | removed | kept |
+| \`apt purge documentdb-18\` or \`dnf remove documentdb-18\` | removed | kept |
+| \`documentdb-local-reset --pg-version 18 --confirm-destroy\` | removed | **deleted** |
+
+To reuse data after a purge or restore, reinstall any missing packages and run
+\`sudo documentdb-setup --pg-version 18\` with the original \`--data-dir\` if you used one.
+For the default directory and admin, setup asks the following question.
+
+\`\`\`text
+Reuse the existing data in /var/lib/documentdb-local/18/data: its databases are kept and the password of 'admin' is set to the one given now. Continue? [y/N]
+\`\`\`
+
+Pressing Enter or running without a TTY aborts setup. For unattended reuse, supply
+\`--admin-user\` and a password source. \`--yes\` accepts reuse with a warning and sets
+that user's password without asking.
 
 ### Greenfield: destroy the package-managed instance
 
@@ -621,24 +748,26 @@ On a systemd multi-major host, remove one major at a time and re-check the survi
 
 ## Known package-install issues
 
-These are defects in this release, not expected behaviour. Most need a host without systemd to hit; the status issue also affects systemd hosts.
+Use \`sudo documentdb-setup --status\` to check which gateway is running. Without systemd,
+setup checks the listener against the gateway PID it recorded.
 
 | Area | Issue | Affects |
 | --- | --- | --- |
-| Status | \`documentdb-setup --status\` can report "active" for any process holding port 10260 | **any host** |
-| Restart | Re-running \`documentdb-setup\` to restart can hang; redirecting output to a file avoids it | no systemd |
+| Port conflict | Setup refuses to stop a gateway managed by another service. Choose a free \`--gateway-port\` for this instance. | systemd |
 | Stop | A scoped \`documentdb-setup --restore --pg-version N\` skips a nohup gateway it has no valid record of; follow the no-systemd brownfield removal steps above | no systemd |
 
 **Prefer a systemd host for anything you care about**, where the service lifecycle is managed by systemd rather than by the setup script.
 
 ## Multiple PostgreSQL majors
 
-Install the matching \`documentdb-N\` for every major you configure. \`documentdb-setup\` refuses a major whose extension package is missing:
+Install \`documentdb-N\` for every major you configure. On Ubuntu, \`postgresql-17-documentdb\`
+alone does not satisfy \`documentdb-setup\`. Without \`documentdb-17\`, setup reports the following error.
 
 \`\`\`text
-ERROR: The DocumentDB extension package is not installed for PostgreSQL 17
-(/usr/share/postgresql/17/extension/documentdb.control is missing).
+[documentdb-setup] ERROR: The documentdb-17 package is not installed. Install it first (sudo apt install documentdb-17): without it, removing another major's package can autoremove documentdb-common, the gateway and these tools while this PostgreSQL 17 install still runs.
 \`\`\`
+
+On EL9, install the same package with \`sudo dnf install documentdb-17\`.
 
 Each major also needs its own gateway port — the second one fails on \`Gateway port 10260 is already in use\` unless you pass \`--gateway-port\`:
 
@@ -658,8 +787,11 @@ Failure modes beyond the four in the [quick start](/docs/getting-started/package
 
 ## Unattended setup
 
-\`documentdb-setup\` prompts for the admin password. For servers and CI, provide exactly one
-password source and pass \`--yes\`. For a new private instance:
+For a new private instance, supply one password source and pass \`--yes\`. The password must
+be one nonempty line of UTF-8 text without control characters. Setup strips one trailing LF or CRLF.
+
+**Check the data directory first.** After a purge or \`--restore\`, \`--yes\` accepts reuse of
+the existing data and sets the named admin's password without asking.
 
 \`\`\`bash
 printf '%s' "$ADMIN_PW" | sudo documentdb-setup --pg-version 18 \\
@@ -738,7 +870,7 @@ Then continue with [Set up and connect](/docs/getting-started/packages#set-up-an
 
 If the target already has PostgreSQL, the PGDG extension dependencies (\`postgresql-N-cron\`, \`-pgvector\`, \`-postgis-3\`) and \`jq\`, you do not need a bundle:
 
-- **Extension only, one file** — \`sudo apt install ./ubuntu24.04-postgresql-18-documentdb_1.2-0_amd64.deb\`. No gateway and no \`documentdb-setup\`.
+- **Extension only, one file** — \`sudo apt install ./ubuntu24.04-postgresql-18-documentdb_1.3-0_amd64.deb\`. No gateway and no \`documentdb-setup\`.
 - **Full stack from the release assets** — pass the five packages for the selected PostgreSQL major to a *single* \`apt install\` / \`dnf install\`: \`documentdb-N\`, the matching \`postgresql-N-documentdb\` / \`postgresqlN-documentdb\` extension, \`documentdb-common\`, \`documentdb-gateway\`, and \`documentdb-postgresql-tools\`. For PostgreSQL 18 only, the optional \`documentdb\` meta package may be included; it selects \`documentdb-18\`. Local files resolve dependencies only against enabled repositories, so a package whose dependencies are not included still fails.
 `;
 
@@ -826,7 +958,7 @@ docker run -dt --pull always --name documentdb \\
   ghcr.io/documentdb/documentdb/documentdb-local:latest
 \`\`\`
 
-${documentdbLocalTelemetryNote}
+${documentdbLocalRunNote}
 
 If you prefer a host installation instead of Docker, use the [Linux Packages Quick Start](/docs/getting-started/packages) on a distribution in the current release matrix.
 
@@ -934,7 +1066,7 @@ docker run -dt --pull always --name documentdb \\
   ghcr.io/documentdb/documentdb/documentdb-local:latest
 \`\`\`
 
-${documentdbLocalTelemetryNote}
+${documentdbLocalRunNote}
 
 Wait for the readiness banner in \`docker logs documentdb\` before connecting; see [Docker Quick Start](/docs/getting-started/docker#verify-the-container).
 
@@ -1073,7 +1205,7 @@ docker run -dt --pull always --name documentdb \\
   ghcr.io/documentdb/documentdb/documentdb-local:latest
 \`\`\`
 
-${documentdbLocalTelemetryNote}
+${documentdbLocalRunNote}
 
 Wait for the readiness banner in \`docker logs documentdb\` before connecting; see [Docker Quick Start](/docs/getting-started/docker#verify-the-container).
 
@@ -1231,7 +1363,7 @@ docker run -dt --pull always --name documentdb \\
   ghcr.io/documentdb/documentdb/documentdb-local:latest
 \`\`\`
 
-${documentdbLocalTelemetryNote}
+${documentdbLocalRunNote}
 
 Replace the placeholders with your own credentials. Wait for the readiness banner in \`docker logs documentdb\` before connecting; see [Docker Quick Start](/docs/getting-started/docker#verify-the-container).
 
@@ -1322,7 +1454,7 @@ If \`mongosh\` does not connect on the first try:
 - Verify the local DocumentDB instance is running before you connect
 - If you used Docker, check \`docker ps --filter "name=documentdb"\` and \`docker logs documentdb\`
 - If you used Linux packages, check \`sudo documentdb-setup --status\`; for a manually built gateway, confirm its process is listening on port \`10260\`
-- If authentication fails, confirm the username and password you used when you started DocumentDB
+- If authentication fails, check the username and password and whether the password has expired. By default, restarting the container reapplies the password supplied to the image.
 - If TLS validation fails, either keep \`--tlsAllowInvalidCertificates\` for the default local self-signed setup or switch to \`--tlsCAFile\` with a trusted certificate
 - If \`mongosh\` is not installed, follow the [mongosh install guide](https://www.mongodb.com/docs/mongodb-shell/install/)
 - Use [Python Quick Start](/docs/getting-started/python-setup) or [Node.js Quick Start](/docs/getting-started/nodejs-setup) to verify the same endpoint from an application driver
@@ -1398,7 +1530,7 @@ If setup does not work on the first try:
 - For Linux packages, check \`sudo documentdb-setup --status\` and [package troubleshooting](/docs/getting-started/packages#troubleshooting). The default PostgreSQL 18 install uses \`documentdb-local@18.target\`, not the meta-package alias.
 - For Docker, confirm the container is running and port \`10260\` is published with \`docker ps\`. Inspect startup, authentication, and TLS errors with \`docker logs documentdb\`.
 - If you want certificate validation instead of \`tlsAllowInvalidCertificates=true\`, follow the Linux package [certificate steps](/docs/linux-packages#before-exposing-it-to-a-network) or [DocumentDB Local](/docs/documentdb-local) for Docker.
-- For more verbose Docker diagnostics, re-create DocumentDB Local with \`-e DOCUMENTDB_LOG_LEVEL=debug\` (the \`--log-level\` flag is currently a no-op); the available runtime options are documented in [DocumentDB Local](/docs/documentdb-local).
+- For more verbose Docker diagnostics, re-create DocumentDB Local with \`--log-level debug\` after the image name. \`DOCUMENTDB_LOG_LEVEL\` and \`RUST_LOG\` override this flag. See [DocumentDB Local](/docs/documentdb-local).
 - To change your installation choice, open [Docker installation](/packages?method=docker) or [Linux packages installation](/packages?method=packages).
 `;
 
@@ -1471,6 +1603,29 @@ function replaceSection(content: string, pattern: RegExp, replacement: string): 
   return updatedContent === content ? `${content.trimEnd()}\n\n${replacement}` : updatedContent;
 }
 
+// Keep the versioned examples and defaults in the imported references. These notes
+// apply only while the docs repository still describes 1.2.
+function annotateVersionedReference(articleKey: string, content: string): string {
+  const oldImageAlias = '`latest` and `1.2` point to';
+  if (articleKey === 'documentdb-local/index' && content.includes(oldImageAlias)) {
+    return content
+      .replace(oldImageAlias, '`1.2` points to')
+      .replace(/^# DocumentDB Local$/m, '$&\n\n> This reference describes 1.2. See the [Docker Quick Start](/docs/getting-started/docker) for password, volume and telemetry changes in `latest` (1.3).');
+  }
+
+  const defaults = '> In 1.3, `documentdb.enablePreImages` and `documentdb.enableCompactVacuumFull` default to `on`. Running `compact` with `mode: "full"` blocks reads and writes during the rewrite.';
+  if (articleKey === 'postgres-api/configuration') {
+    return content.replace(
+      'This page covers the most commonly adjusted settings in DocumentDB 1.2.',
+      `$&\n\n${defaults} Gateway settings in \`TelemetryOptions\` take precedence over matching \`OTEL_*\` variables.`,
+    );
+  }
+  if (articleKey === 'postgres-api/functions') {
+    return content.replace(/^> \*\*This page describes DocumentDB 1\.2\*\*.*$/m, `$&\n>\n${defaults}`);
+  }
+  return content;
+}
+
 function normalizeArticle(section: string, file: string, frontmatter: Record<string, any>, content: string) {
   const articleKey = getArticleKey(section, file);
   const headingOverride = articleTitleOverrides[articleKey];
@@ -1480,7 +1635,7 @@ function normalizeArticle(section: string, file: string, frontmatter: Record<str
     description: articleDescriptionOverrides[articleKey] ?? frontmatter.description,
   };
 
-  let normalizedContent = content;
+  let normalizedContent = annotateVersionedReference(articleKey, content);
 
   if (section === 'getting-started' && file === 'index') {
     normalizedContent = updateGettingStartedIndexContent(normalizedContent);
@@ -1567,7 +1722,7 @@ function updatePrebuiltPackagesContent(content: string): string {
   const legacyClaim =
     'Everything else — PostgreSQL 15/16, Debian 11/12/13, Ubuntu 22.04, RHEL-compatible 8 — is not built by first-party CI for this release. The [package repository](https://documentdb.io/packages) serves those targets the extension package from an earlier release, or build from the tag with the scripts in [`packaging/`](https://github.com/documentdb/documentdb/blob/main/packaging/README.md). PostgreSQL 15 is extension-only: `documentdb-setup` needs 16 or newer.';
   const currentPolicy =
-    'Everything else — PostgreSQL 15/16, Debian 11/12/13, Ubuntu 22.04, RHEL-compatible 8 — is not built by first-party CI or hosted by documentdb.io for this release. Starting with v0.116, packages from earlier releases are not carried forward. Build from the matching tag with the [`packaging/` scripts](https://github.com/documentdb/documentdb/blob/v1.2-0/packaging/README.md); PostgreSQL 15 remains extension-only because `documentdb-setup` requires 16 or newer.';
+    'Everything else — PostgreSQL 15/16, Debian 11/12/13, Ubuntu 22.04, RHEL-compatible 8 — is not built by first-party CI or hosted by documentdb.io for this release. Starting with v0.116, packages from earlier releases are not carried forward. Build from the matching tag with the [`packaging/` scripts](https://github.com/documentdb/documentdb/blob/v1.3-0/packaging/README.md); PostgreSQL 15 remains extension-only because `documentdb-setup` requires 16 or newer.';
 
   return content.replace(legacyClaim, currentPolicy);
 }
