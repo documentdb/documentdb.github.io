@@ -54,12 +54,17 @@ function getPosts(baseurl: string): Post[] {
 }
 
 // [href, label] for every nav.json link in order, dropdown items included
-function expectedNav(baseurl = ''): string[][] {
+function expectedNav(baseurl = '', nextRoutes = false): string[][] {
   const links = nav.links.flatMap((item) => item.items ?? [item]);
-  return [...links, ...nav.icons].map(({ href, label }) => [
-    /^https?:\/\//.test(href) ? href : `${baseurl}${href}`,
-    label.replace(/&/g, '&amp;'),
-  ]);
+  return [...links, ...nav.icons].map((link) => {
+    const { href, label } = link;
+    const external = /^https?:\/\//.test(href);
+    // A standalone Next Link render uses the default trailingSlash: false.
+    const path = nextRoutes && !external && !('section' in link) && href !== '/'
+      ? href.replace(/\/$/, '')
+      : href;
+    return [external ? path : `${baseurl}${path}`, label.replace(/&/g, '&amp;')];
+  });
 }
 
 function renderedLinks(html: string): string[][] {
@@ -70,7 +75,18 @@ function renderedLinks(html: string): string[][] {
 describe('main site navigation', () => {
   it('renders every nav.json link as a crawlable link, even inside closed dropdowns', () => {
     const html = renderToStaticMarkup(createElement(Navbar));
-    expect(renderedLinks(html).filter(([href]) => href !== '/')).toEqual(expectedNav());
+    expect(renderedLinks(html).filter(([href]) => href !== '/')).toEqual(expectedNav('', true));
+  });
+
+  it('renders Next.js routes with a trailing slash in the shared navigation', () => {
+    const items = nav.links.find((item) => item.label === 'Build')!.items!;
+    items.push({ label: 'Compatibility', href: '/compatibility/' });
+    try {
+      const html = renderToStaticMarkup(createElement(Navbar));
+      expect(renderedLinks(html).filter(([href]) => href !== '/')).toEqual(expectedNav('', true));
+    } finally {
+      items.pop();
+    }
   });
 
   it('keeps the Discord invite in step with the other places that link it', () => {
