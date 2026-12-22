@@ -9,6 +9,7 @@
       "label": "Build",
       "items": [
         { "label": "Samples", "href": "/samples" },
+        { "label": "Compatibility", "href": "/compatibility/" },
         {
           "label": "VS Code extension",
           "href": "https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-documentdb"
