@@ -78,15 +78,12 @@ describe('main site navigation', () => {
     expect(renderedLinks(html).filter(([href]) => href !== '/')).toEqual(expectedNav('', true));
   });
 
-  it('renders Next.js routes with a trailing slash in the shared navigation', () => {
-    const items = nav.links.find((item) => item.label === 'Build')!.items!;
-    items.push({ label: 'Compatibility', href: '/compatibility/' });
-    try {
-      const html = renderToStaticMarkup(createElement(Navbar));
-      expect(renderedLinks(html).filter(([href]) => href !== '/')).toEqual(expectedNav('', true));
-    } finally {
-      items.pop();
-    }
+  it('normalizes the configured trailing slash on the Compatibility link', () => {
+    const items = nav.links.find((item) => item.label === 'Build')?.items;
+    expect(items).toContainEqual({ label: 'Compatibility', href: '/compatibility/' });
+
+    const html = renderToStaticMarkup(createElement(Navbar));
+    expect(renderedLinks(html)).toContainEqual(['/compatibility', 'Compatibility']);
   });
 
   it('keeps the Discord invite in step with the other places that link it', () => {
